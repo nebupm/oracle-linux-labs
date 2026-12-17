@@ -31,13 +31,14 @@ jobs:
         with:
           tflint_version: v0.66.0
 
-      - name: Install terraform-docs CLI
+      - name: Install terraform-docs
         run: |
-          curl -sSLo ./terraform-docs.tar.gz https://terraform-docs.io
-          tar -xzf terraform-docs.tar.gz
-          chmod +x terraform-docs
-          sudo mv terraform-docs /usr/local/bin/
-          rm terraform-docs.tar.gz
+            curl -sSLo ./terraform-docs.tar.gz "https://github.com"
+            tar -xzf terraform-docs.tar.gz
+            chmod +x terraform-docs
+            mv terraform-docs /usr/local/bin/terraform-docs
+            rm terraform-docs.tar.gz
+
 
       - name: Install pre-commit and Checkov
         run: pip install pre-commit checkov
