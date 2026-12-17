@@ -1,0 +1,21 @@
+#!/bin/bash
+# Install and start the SSM agent so Session Manager works on first boot.
+# Rendered by Terraform; ${region} is substituted at plan time.
+# Output goes to the console (visible via `aws ec2 get-console-output`) and a log file.
+exec > >(tee -a /var/log/ssm-bootstrap.log > /dev/console) 2>&1
+set -euxo pipefail
+
+echo "ssm-bootstrap: start $(date -u +%FT%TZ)"
+
+# curl + rpm instead of dnf: no repo metadata refresh, and bounded by timeouts.
+curl --fail --silent --show-error \
+  --connect-timeout 10 --max-time 120 \
+  --retry 12 --retry-delay 10 --retry-all-errors \
+  --output /tmp/amazon-ssm-agent.rpm \
+  "https://s3.${region}.amazonaws.com/amazon-ssm-${region}/latest/linux_amd64/amazon-ssm-agent.rpm"
+
+rpm -Uvh /tmp/amazon-ssm-agent.rpm
+systemctl enable --now amazon-ssm-agent
+systemctl is-active amazon-ssm-agent
+
+echo "ssm-bootstrap: done $(date -u +%FT%TZ)"

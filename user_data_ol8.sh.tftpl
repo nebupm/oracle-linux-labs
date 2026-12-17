@@ -1,0 +1,36 @@
+#!/bin/bash
+# Install and start the SSM agent so Session Manager works on first boot (Oracle Linux 8).
+# Rendered by Terraform; ${region} is substituted at plan time.
+# Output goes to the console (visible via `aws ec2 get-console-output`) and a log file.
+#
+# Unlike user_data.sh.tftpl (OL9), this uses a plain retry loop instead of
+# `curl --retry-all-errors`, which the older curl on Oracle Linux 8 may not support.
+exec > >(tee -a /var/log/ssm-bootstrap.log > /dev/console) 2>&1
+set -euxo pipefail
+
+echo "ssm-bootstrap: start $(date -u +%FT%TZ)"
+
+URL="https://s3.${region}.amazonaws.com/amazon-ssm-${region}/latest/linux_amd64/amazon-ssm-agent.rpm"
+
+# curl + rpm instead of dnf: no repo metadata refresh, and bounded by timeouts. Retry for
+# about four minutes so a brief delay in outbound connectivity does not make it give up.
+ok=0
+for i in $(seq 1 24); do
+  if curl --fail --silent --show-error --connect-timeout 10 --max-time 120 \
+    --output /tmp/amazon-ssm-agent.rpm "$URL"; then
+    ok=1
+    break
+  fi
+  echo "ssm-bootstrap: download attempt $i failed, retrying in 10s"
+  sleep 10
+done
+if [ "$ok" != 1 ]; then
+  echo "ssm-bootstrap: giving up, the agent RPM could not be downloaded"
+  exit 1
+fi
+
+rpm -Uvh /tmp/amazon-ssm-agent.rpm
+systemctl enable --now amazon-ssm-agent
+systemctl is-active amazon-ssm-agent
+
+echo "ssm-bootstrap: done $(date -u +%FT%TZ)"
