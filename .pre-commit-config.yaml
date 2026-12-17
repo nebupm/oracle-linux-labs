@@ -23,4 +23,3 @@ repos:
           - --tf-init-args=-backend=false
       - id: terraform_checkov
       - id: terraform_tflint
-      - id: terraform_docs
