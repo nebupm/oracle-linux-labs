@@ -24,5 +24,3 @@ repos:
       - id: terraform_checkov
       - id: terraform_tflint
       - id: terraform_docs
-        args:
-          - --args=--sort-inputs-by-required

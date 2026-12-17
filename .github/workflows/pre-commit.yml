@@ -15,8 +15,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -33,13 +31,13 @@ jobs:
         with:
           tflint_version: v0.66.0
 
-      - name: Set up terraform-docs
-        uses: terraform-docs/gh-actions@v1.3.0
-        with:
-          find-dir: .
-          output-file: README.md
-          output-method: inject
-          fail-on-diff: true
+      - name: Install terraform-docs CLI
+        run: |
+          curl -sSLo ./terraform-docs.tar.gz https://terraform-docs.io
+          tar -xzf terraform-docs.tar.gz
+          chmod +x terraform-docs
+          sudo mv terraform-docs /usr/local/bin/
+          rm terraform-docs.tar.gz
 
       - name: Install pre-commit and Checkov
         run: pip install pre-commit checkov
