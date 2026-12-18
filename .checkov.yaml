@@ -1,0 +1,24 @@
+# .checkov.yaml
+
+# Scan Terraform configurations only
+framework:
+- terraform
+
+# Exclude directories from scanning
+skip-path:
+- .terraform
+- .venv
+- tests/fixtures
+
+# Exclude specific Checkov policies
+skip-check:
+- CKV2_AWS_11 # Labs setup, so not needed.
+- CKV2_AWS_12 # Labs setup, so not needed.
+- CKV_AWS_88 # Public IP is required for outbound access (SSM agent, dnf); no inbound rules except SSH from the lab security group
+- CKV_AWS_126 # Detailed (1-minute) monitoring is an unnecessary cost for a sandbox
+
+# Keep CI output concise
+compact: true
+
+# Fail when security checks fail
+soft-fail: false

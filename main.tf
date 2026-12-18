@@ -169,8 +169,6 @@ resource "aws_iam_instance_profile" "ssm" {
 }
 
 resource "aws_instance" "lab" {
-  #checkov:skip=CKV_AWS_88:Public IP is a requirement - internet-reachable lab host, SSH locked to the router IP by the security group
-  #checkov:skip=CKV_AWS_126:Detailed (1-minute) monitoring is an unnecessary cost for a single-container sandbox
   ami                         = data.aws_ami.oracle_linux.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id
@@ -202,8 +200,6 @@ resource "aws_instance" "lab" {
 
 # --- Second instance: Oracle Linux 8, same shape, subnet, security group and profile ---
 resource "aws_instance" "lab_ol8" {
-  #checkov:skip=CKV_AWS_88:Public IP is required for outbound access (SSM agent, dnf); no inbound rules except SSH from the lab security group
-  #checkov:skip=CKV_AWS_126:Detailed (1-minute) monitoring is an unnecessary cost for a sandbox
   ami                         = data.aws_ami.oracle_linux_8.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id

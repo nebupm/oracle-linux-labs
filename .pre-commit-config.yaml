@@ -1,25 +1,32 @@
 repos:
-  # General file hygiene
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
-      - id: trailing-whitespace
-      - id: end-of-file-fixer
-      - id: check-merge-conflict
+# General file hygiene
+- repo: https://github.com/pre-commit/pre-commit-hooks
+  rev: v6.0.0
+  hooks:
+  - id: trailing-whitespace
+  - id: end-of-file-fixer
+  - id: check-merge-conflict
 
-  # Shell script linting (runs natively without Docker)
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
-    hooks:
-      - id: shellcheck
+# Shell script linting (runs natively without Docker)
+- repo: https://github.com/shellcheck-py/shellcheck-py
+  rev: v0.10.0.1
+  hooks:
+  - id: shellcheck
 
-  # Terraform formatting, validation, and security scanning
-  - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.110.0
-    hooks:
-      - id: terraform_fmt
-      - id: terraform_validate
-        args:
-          - --tf-init-args=-backend=false
-      - id: terraform_checkov
-      - id: terraform_tflint
+# Terraform formatting, validation, and security scanning
+- repo: https://github.com/antonbabenko/pre-commit-terraform
+  rev: v1.110.0
+  hooks:
+  - id: terraform_fmt
+  - id: terraform_validate
+    args:
+    - --tf-init-args=-backend=false
+  - id: terraform_tflint
+# Checkov security scanning
+- repo: https://github.com/bridgecrewio/checkov
+  rev: 3.4.15
+  hooks:
+  - id: checkov
+    args:
+    - --config-file
+    - .checkov.yaml

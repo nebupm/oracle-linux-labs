@@ -1,4 +1,4 @@
-name: Pre-Commit Checks
+name: Terraform CI Checks
 
 on:
   push:
@@ -10,8 +10,10 @@ permissions:
   contents: read
 
 jobs:
-  pre-commit:
+  terraform-checks:
+    name: TFLint and Checkov
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,19 +23,27 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_wrapper: false
-
+      # TFLint
       - name: Set up TFLint
         uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.66.0
+
+      - name: Initialize TFLint
+        run: tflint --init
+
+      - name: Run TFLint
+        run: tflint --recursive --format compact
+
+      # Checkov
+      - name: Install Checkov
+        run: pip install checkov==3.4.15
+
+      - name: Verify Checkov version
+        run: checkov --version
+
       - name: Run Checkov
-        uses: bridgecrewio/checkov-action@master
-        with:
-            directory: .
-            skip_check:
-              - CKV_AWS_88
-              - CKV_AWS_126
+        run: |
+          checkov \
+            --directory . \
+            --config-file .checkov.yaml
