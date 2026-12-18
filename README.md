@@ -91,9 +91,26 @@ the instance ID from `terraform output`, checks that your AWS credentials are va
 then runs `ssh -F .mysshconfig ec2-user@<instance-id>`. Exit codes: 0 = session ended
 normally, 1 = could not connect, 2 = bad usage.
 
+###  VM Bash Prompt
+
+In order to differentiate between the VM's versions, update the bash prompt of each VM with the ol version.
+Update the following line into the `~/.bashrc` file of the logged on user.
+
+```bash
+PS1="[\u@\h:\l \W][$(grep -E "^ID=|^VERSION=" /etc/os-release | sort | awk -F "=" '{printf("%s-",$NF)} END {printf("\n")}' | sed s/-$//g | sed s/\"//g)]\\$ "
+```
+
+Once done the prompt should look like follows
+
+```bash
+[ec2-user@ip-10-0-0-94:0 ~][ol-9.3]$ uname -n
+ip-10-0-0-94.eu-west-2.compute.internal
+[ec2-user@ip-10-0-0-94:0 ~][ol-9.3]$
+```
+
 ### Configuration: `.mysshconfig`
 
-```
+```bash
 host i-* mi-*
     ProxyCommand sh -c "aws --profile <profile> ssm start-session --target %h --document-name AWS-StartSSHSession --parameters 'portNumber=%p'"
     ServerAliveInterval 30
@@ -156,7 +173,9 @@ part of the Terraform deployment.
 
 ### 1. Get the script onto the VM
 
-There is no SSH, so copy the file through SSM. This writes it to `/tmp` on the VM:
+#### Use SSM
+
+Copy the file through SSM. This writes it to `/tmp` on the VM:
 
 ```bash
 ID=$(terraform output -raw ol9_instance_id)
@@ -172,6 +191,24 @@ aws ${PROFILE:+--profile "$PROFILE"} ssm send-command --region "$REGION" \
 
 Alternatively, open a session and paste the file into a heredoc
 (`cat > install-tools.sh <<'EOF' ... EOF`).
+
+#### Use SSH
+
+Transfer using SCP.
+Get the instance ID of the required VM.
+1. OL8 VM : `terraform output -raw ol8_instance_id`
+2. OL8 VM : `terraform output -raw ol9_instance_id`
+
+Build the command.
+`scp -F .mysshconfig <Source File> ec2-user@<VM Instance ID from above>:.`
+
+This will assume that the file is copied to the home directory of `ec2-user`.
+
+Example:
+
+```bash
+scp -F .mysshconfig ./scripts/install-tools.sh  ec2-user@"$(terraform output -raw ol9_instance_id)":.
+```
 
 ### 2. Install the tools
 
