@@ -49,8 +49,8 @@ variable "names" {
     route_table    = string
     security_group = string
     key_pair       = string
-    instance       = string
-    instance_ol8   = string
+    ol9_instance   = string
+    ol8_instance   = string
     iam_role       = string
     iam_profile    = string
     bpa_exclusion  = string
@@ -62,8 +62,8 @@ variable "names" {
     route_table    = "lab-public-rt"
     security_group = "lab-ec2-ssh"
     key_pair       = "lab-ec2-instance"
-    instance       = "lab-ol9-podman"
-    instance_ol8   = "lab-ol8-podman"
+    ol9_instance   = "lab-ol9-podman"
+    ol8_instance   = "lab-ol8-podman"
     iam_role       = "lab-ec2-ssm-role"
     iam_profile    = "lab-ec2-ssm-profile"
     bpa_exclusion  = "lab-public-subnet-exclusion"
@@ -148,7 +148,7 @@ variable "ami_owner_id" {
   default     = "131827586825"
 }
 
-variable "ami_name_pattern" {
+variable "ol9_ami_name_pattern" {
   description = "Name filter for the Oracle Linux 9 AMI."
   type        = string
   default     = "OL9.*-x86_64-HVM-*"
@@ -234,7 +234,7 @@ variable "ec2_service_principal" {
   default     = "ec2.amazonaws.com"
 }
 
-variable "user_data_path" {
+variable "ol9_user_data_path" {
   description = "Boot script template (relative to the module) that installs the SSM agent. Rendered with the region."
   type        = string
   default     = "user_data.sh.tftpl"
@@ -248,13 +248,13 @@ variable "bpa_exclusion_mode" {
 }
 
 # --- Second instance: Oracle Linux 8 ---
-variable "ami_name_pattern_ol8" {
+variable "ol8_ami_name_pattern" {
   description = "Name filter for the Oracle Linux 8 AMI of the second instance (owner and other filters are shared with the OL9 lookup)."
   type        = string
   default     = "OL8.*-x86_64-HVM-*"
 }
 
-variable "user_data_path_ol8" {
+variable "ol8_user_data_path" {
   description = "Boot script template for the OL8 instance (relative to the module). Uses a retry loop that works with OL8's older curl."
   type        = string
   default     = "user_data_ol8.sh.tftpl"

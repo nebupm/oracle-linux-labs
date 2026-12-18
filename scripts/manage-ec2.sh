@@ -1,35 +1,39 @@
 #!/usr/bin/env bash
-# Manage the lab EC2 instance: start it, stop it, or show its status.
+# Manage the lab EC2 instances: start them, stop them, or show their status.
 #
-#   ./scripts/manage-ec2.sh --start    start the instance and refresh Terraform state
-#   ./scripts/manage-ec2.sh --stop     stop the instance (compute stops billing; disk is kept)
-#   ./scripts/manage-ec2.sh --status   show the status (read-only)
+#   ./scripts/manage-ec2.sh             show the status of both VMs (same as --status)
+#   ./scripts/manage-ec2.sh --status    show the status (read-only)
+#   ./scripts/manage-ec2.sh --start     start the VMs and refresh Terraform state
+#   ./scripts/manage-ec2.sh --stop      stop the VMs (compute stops billing; disks are kept)
 #
-# Add --instance ol8 to act on the Oracle Linux 8 VM instead (default: ol9).
+# Without --instance the action applies to BOTH VMs (OL9 and OL8). Add --instance ol9 or
+# --instance ol8 to act on one. Each VM is handled independently: if one fails, the other
+# is still attempted and the script exits 1 at the end.
 #
-# Exactly one option is required, so a typo can never change the power state.
-# Exit codes: 0 = done, 1 = could not complete, 2 = bad usage.
+# With no option the script only shows status, so running it bare can never change the
+# power state. Exit codes: 0 = done, 1 = could not complete (for any VM), 2 = bad usage.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: manage-ec2.sh --start | --stop | --status [--instance ol9|ol8]
+Usage: manage-ec2.sh [--start | --stop | --status] [--instance ol9|ol8|both]
 
-  --start    Start the instance, wait until it is running, refresh Terraform state
-             (new public IP) and print the SSM connect command.
-  --stop     Stop the instance and wait until it is stopped. Compute and the public IP
-             stop billing; the disk is kept.
-  --status   Show the instance state, status checks and SSM status. Read-only; a
-             stopped instance is a normal status (exit 0).
-  --instance ol9|ol8
-             Which VM to act on. Default: ol9.
-  -h, --help Show this help.
+  (no option) Same as --status.
+  --start     Start the VM(s), wait until running, refresh Terraform state (new public
+              IP) and print the SSM connect command.
+  --stop      Stop the VM(s) and wait until stopped. Compute and the public IP stop
+              billing; the disks are kept.
+  --status    Show state, status checks and SSM status. Read-only; a stopped VM is a
+              normal status (exit 0).
+  --instance ol9|ol8|both
+              Which VM to act on. Default: both.
+  -h, --help  Show this help.
 EOF
 }
 
-# --- Parse arguments: exactly one action ----------------------------------------------
+# --- Parse arguments: at most one action ----------------------------------------------
 ACTION=""
-TARGET="ol9"
+TARGET="both"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help)
@@ -46,7 +50,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --instance)
       if [[ $# -lt 2 ]]; then
-        echo "--instance needs a value: ol9 or ol8." >&2
+        echo "--instance needs a value: ol9, ol8 or both." >&2
         usage >&2
         exit 2
       fi
@@ -62,33 +66,19 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 case "$TARGET" in
-  ol9)
-    ID_OUTPUT="instance_id"
-    SSM_OUTPUT="ssm_command"
-    ;;
-  ol8)
-    ID_OUTPUT="ol8_instance_id"
-    SSM_OUTPUT="ol8_ssm_command"
-    ;;
+  ol9 | ol8) TARGETS=("$TARGET") ;;
+  both) TARGETS=(ol9 ol8) ;;
   *)
-    echo "Unknown instance: $TARGET (use ol9 or ol8)." >&2
+    echo "Unknown instance: $TARGET (use ol9, ol8 or both)." >&2
     usage >&2
     exit 2
     ;;
 esac
-if [[ -z "$ACTION" ]]; then
-  echo "An option is required." >&2
-  usage >&2
-  exit 2
-fi
+ACTION="${ACTION:---status}"
 
 # --- Shared setup ---------------------------------------------------------------------
 cd "$(dirname "$0")/.."
 
-if ! ID=$(terraform output -raw "$ID_OUTPUT" 2>/dev/null) || [[ -z "$ID" ]]; then
-  echo "No $TARGET instance found in the Terraform state. Has 'terraform apply' been run?" >&2
-  exit 1
-fi
 REGION=$(terraform output -raw region)
 PROFILE=$(terraform output -raw profile)
 AWS=(aws)
@@ -180,8 +170,41 @@ do_status() {
   fi
 }
 
-case "$ACTION" in
-  --start) do_start ;;
-  --stop) do_stop ;;
-  --status) do_status ;;
-esac
+# --- Run the action for each target, independently -------------------------------------
+FAILED=()
+FIRST=1
+for TARGET in "${TARGETS[@]}"; do
+  [[ $FIRST -eq 0 ]] && echo
+  FIRST=0
+  echo "=== $TARGET ==="
+
+  if ! ID=$(terraform output -raw "${TARGET}_instance_id" 2> /dev/null) || [[ -z "$ID" ]]; then
+    echo "No $TARGET instance found in the Terraform state. Has 'terraform apply' been run?" >&2
+    FAILED+=("$TARGET")
+    continue
+  fi
+  SSM_OUTPUT="${TARGET}_ssm_command"
+
+  # A subshell with its own 'set -e' so a failure aborts only this VM's action, not the loop.
+  set +e
+  (
+    set -e
+    case "$ACTION" in
+      --start) do_start ;;
+      --stop) do_stop ;;
+      --status) do_status ;;
+    esac
+  )
+  rc=$?
+  set -e
+  if [[ $rc -ne 0 ]]; then
+    echo "FAILED: $ACTION for $TARGET (exit $rc)" >&2
+    FAILED+=("$TARGET")
+  fi
+done
+
+if [[ ${#FAILED[@]} -gt 0 ]]; then
+  echo >&2
+  echo "Could not complete $ACTION for: ${FAILED[*]}" >&2
+  exit 1
+fi

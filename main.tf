@@ -26,15 +26,15 @@ provider "aws" {
   }
 }
 
-# Oracle Linux (official Oracle AMIs; version set by var.ami_name_pattern)
-data "aws_ami" "oracle_linux" {
+# Oracle Linux 9 (official Oracle AMIs; version set by var.ol9_ami_name_pattern)
+data "aws_ami" "oracle_linux_ol9" {
   most_recent        = var.ami_most_recent
   include_deprecated = var.ami_include_deprecated
   owners             = [var.ami_owner_id]
 
   filter {
     name   = "name"
-    values = [var.ami_name_pattern]
+    values = [var.ol9_ami_name_pattern]
   }
   filter {
     name   = "architecture"
@@ -47,14 +47,14 @@ data "aws_ami" "oracle_linux" {
 }
 
 # Oracle Linux 8 for the second instance (same owner and filters, different name pattern)
-data "aws_ami" "oracle_linux_8" {
+data "aws_ami" "oracle_linux_ol8" {
   most_recent        = var.ami_most_recent
   include_deprecated = var.ami_include_deprecated
   owners             = [var.ami_owner_id]
 
   filter {
     name   = "name"
-    values = [var.ami_name_pattern_ol8]
+    values = [var.ol8_ami_name_pattern]
   }
   filter {
     name   = "architecture"
@@ -168,8 +168,14 @@ resource "aws_iam_instance_profile" "ssm" {
   role = aws_iam_role.ssm.name
 }
 
-resource "aws_instance" "lab" {
-  ami                         = data.aws_ami.oracle_linux.id
+# Renamed from aws_instance.lab; keeps the existing VM (state address change only).
+moved {
+  from = aws_instance.lab
+  to   = aws_instance.lab_ol9
+}
+
+resource "aws_instance" "lab_ol9" {
+  ami                         = data.aws_ami.oracle_linux_ol9.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.ssh.id]
@@ -178,7 +184,7 @@ resource "aws_instance" "lab" {
   ebs_optimized               = var.ebs_optimized
   iam_instance_profile        = aws_iam_instance_profile.ssm.name
   depends_on                  = [aws_vpc_block_public_access_exclusion.lab]
-  user_data = templatefile("${path.module}/${var.user_data_path}", {
+  user_data = templatefile("${path.module}/${var.ol9_user_data_path}", {
     region = var.region
   })
   user_data_replace_on_change = true
@@ -195,12 +201,18 @@ resource "aws_instance" "lab" {
 
   volume_tags = var.tags
 
-  tags = { Name = local.name.instance }
+  # A stopped instance has no public IP; without this, a plan run while it is stopped
+  # would try to REPLACE it.
+  lifecycle {
+    ignore_changes = [associate_public_ip_address]
+  }
+
+  tags = { Name = local.name.ol9_instance }
 }
 
 # --- Second instance: Oracle Linux 8, same shape, subnet, security group and profile ---
 resource "aws_instance" "lab_ol8" {
-  ami                         = data.aws_ami.oracle_linux_8.id
+  ami                         = data.aws_ami.oracle_linux_ol8.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.ssh.id]
@@ -209,7 +221,7 @@ resource "aws_instance" "lab_ol8" {
   ebs_optimized               = var.ebs_optimized
   iam_instance_profile        = aws_iam_instance_profile.ssm.name
   depends_on                  = [aws_vpc_block_public_access_exclusion.lab]
-  user_data = templatefile("${path.module}/${var.user_data_path_ol8}", {
+  user_data = templatefile("${path.module}/${var.ol8_user_data_path}", {
     region = var.region
   })
   user_data_replace_on_change = true
@@ -226,5 +238,9 @@ resource "aws_instance" "lab_ol8" {
 
   volume_tags = var.tags
 
-  tags = { Name = local.name.instance_ol8 }
+  lifecycle {
+    ignore_changes = [associate_public_ip_address]
+  }
+
+  tags = { Name = local.name.ol8_instance }
 }

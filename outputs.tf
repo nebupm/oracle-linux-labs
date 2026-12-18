@@ -1,11 +1,3 @@
-output "public_ip" {
-  value = aws_instance.lab.public_ip
-}
-
-output "instance_id" {
-  value = aws_instance.lab.id
-}
-
 output "region" {
   value = var.region
 }
@@ -15,14 +7,29 @@ output "profile" {
   value       = var.aws_profile != null ? var.aws_profile : ""
 }
 
-output "ssm_command" {
-  description = "Open a shell via SSM Session Manager (needs the session-manager-plugin installed)."
-  value       = "aws ${var.aws_profile != null ? "--profile ${var.aws_profile} " : ""}ssm start-session --region ${var.region} --target ${aws_instance.lab.id}"
+output "ssm_role_name" {
+  description = "Name of the IAM role attached to the instances for SSM (carries the name prefix)."
+  value       = aws_iam_role.ssm.name
 }
 
-output "ssm_role_name" {
-  description = "Name of the IAM role attached to the instance for SSM (carries the name prefix)."
-  value       = aws_iam_role.ssm.name
+output "ol9_instance_id" {
+  description = "Instance ID of the Oracle Linux 9 VM."
+  value       = aws_instance.lab_ol9.id
+}
+
+output "ol9_public_ip" {
+  description = "Public IP of the OL9 VM (empty while it is stopped)."
+  value       = aws_instance.lab_ol9.public_ip
+}
+
+output "ol9_private_ip" {
+  description = "Private IP of the OL9 VM (same subnet; use it for SSH between the VMs)."
+  value       = aws_instance.lab_ol9.private_ip
+}
+
+output "ol9_ssm_command" {
+  description = "Open a shell on the OL9 VM via SSM Session Manager (needs the session-manager-plugin installed)."
+  value       = "aws ${var.aws_profile != null ? "--profile ${var.aws_profile} " : ""}ssm start-session --region ${var.region} --target ${aws_instance.lab_ol9.id}"
 }
 
 output "ol8_instance_id" {
@@ -30,12 +37,17 @@ output "ol8_instance_id" {
   value       = aws_instance.lab_ol8.id
 }
 
+output "ol8_public_ip" {
+  description = "Public IP of the OL8 VM (empty while it is stopped)."
+  value       = aws_instance.lab_ol8.public_ip
+}
+
 output "ol8_private_ip" {
-  description = "Private IP of the OL8 VM, for SSH from the OL9 VM (same subnet)."
+  description = "Private IP of the OL8 VM (same subnet; use it for SSH between the VMs)."
   value       = aws_instance.lab_ol8.private_ip
 }
 
 output "ol8_ssm_command" {
-  description = "Open a shell on the OL8 VM via SSM Session Manager."
+  description = "Open a shell on the OL8 VM via SSM Session Manager (needs the session-manager-plugin installed)."
   value       = "aws ${var.aws_profile != null ? "--profile ${var.aws_profile} " : ""}ssm start-session --region ${var.region} --target ${aws_instance.lab_ol8.id}"
 }

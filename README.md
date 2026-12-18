@@ -50,11 +50,22 @@ aws --profile <profile> ssm describe-instance-information --region <region>
 ## Connect
 
 ```bash
-$(terraform output -raw ssm_command)
+$(terraform output -raw ol9_ssm_command)
 ```
 
 This prints and runs `aws ssm start-session ...` for the instance using the profile
-and region from your configuration.
+and region from your configuration. Use `ol8_ssm_command` for the OL8 VM.
+
+Or use the script, which checks your credentials first and lands you as `ec2-user`
+(a plain `start-session` lands as `ssm-user`):
+
+```bash
+./scripts/ssm-login.sh          # OL9 (default)
+./scripts/ssm-login.sh ol8      # OL8
+```
+
+It needs no SSH key. Exit codes: 0 = session ended normally, 1 = could not connect
+(VM not deployed, or credentials missing or expired), 2 = bad usage.
 
 ## SSH over SSM
 
@@ -71,12 +82,14 @@ above, and the matching private key.
 ### Log in
 
 ```bash
-./scripts/ssh-login.sh
+./scripts/ssh-login.sh          # OL9 (default)
+./scripts/ssh-login.sh ol8      # OL8
 ```
 
 This opens an interactive shell on the VM and stays open until you log out. It reads
 the instance ID from `terraform output`, checks that your AWS credentials are valid,
-then runs `ssh -F .mysshconfig ec2-user@<instance-id>`.
+then runs `ssh -F .mysshconfig ec2-user@<instance-id>`. Exit codes: 0 = session ended
+normally, 1 = could not connect, 2 = bad usage.
 
 ### Configuration: `.mysshconfig`
 
@@ -99,11 +112,11 @@ The same config works for other SSH tools:
 
 ```bash
 # Copy a file to the VM
-scp -F .mysshconfig ./file ec2-user@"$(terraform output -raw instance_id)":/tmp/
+scp -F .mysshconfig ./file ec2-user@"$(terraform output -raw ol9_instance_id)":/tmp/
 
 # Forward a local port to a port on the VM
 ssh -F .mysshconfig -N -L <local-port>:localhost:<instance-port> \
-  ec2-user@"$(terraform output -raw instance_id)"
+  ec2-user@"$(terraform output -raw ol9_instance_id)"
 ```
 
 ### After a rebuild
@@ -119,7 +132,7 @@ container that listens on the instance:
 
 ```bash
 aws --profile <profile> ssm start-session --region <region> \
-  --target "$(terraform output -raw instance_id)" \
+  --target "$(terraform output -raw ol9_instance_id)" \
   --document-name AWS-StartPortForwardingSession \
   --parameters '{"portNumber":["<instance-port>"],"localPortNumber":["<local-port>"]}'
 ```
@@ -146,7 +159,7 @@ part of the Terraform deployment.
 There is no SSH, so copy the file through SSM. This writes it to `/tmp` on the VM:
 
 ```bash
-ID=$(terraform output -raw instance_id)
+ID=$(terraform output -raw ol9_instance_id)
 REGION=$(terraform output -raw region)
 PROFILE=$(terraform output -raw profile)
 
@@ -162,7 +175,7 @@ Alternatively, open a session and paste the file into a heredoc
 
 ### 2. Install the tools
 
-Open an **SSM session** (`$(terraform output -raw ssm_command)`), not an SSH session, and
+Open an **SSM session** (`$(terraform output -raw ol9_ssm_command)`), not an SSH session, and
 run as the normal session user (it uses `sudo` itself):
 
 ```bash
@@ -414,7 +427,7 @@ Use [port forwarding](#port-forwarding), with `<instance-port>` set to the
 A second instance runs Oracle Linux 8. It has the same size, subnet, security group, key
 pair, instance profile and SSM bootstrap as the OL9 VM, and is created by the same
 Terraform (`aws_instance.lab_ol8`). Its name tag is `<name_prefix>-lab-ol8-podman`, and
-the image comes from `ami_name_pattern_ol8`.
+the image comes from `ol8_ami_name_pattern`. OL9 settings use the matching `ol9_` prefix.
 
 The newest official Oracle Linux 8 image is deprecated and from early 2024, so run
 `sudo dnf update -y` after your first session. Do not install Python or other packages
@@ -427,10 +440,11 @@ that pull in a newer OpenSSL without updating OpenSSH too (see
 $(terraform output -raw ol8_ssm_command)             # shell over SSM
 terraform output -raw ol8_instance_id                # instance ID, for ssh and scp
 terraform output -raw ol8_private_ip                 # private IP, for SSH from the OL9 VM
+terraform output -raw ol8_public_ip                  # public IP (empty while stopped)
 ```
 
 `./scripts/manage-ec2.sh --start --instance ol8` (and `--stop`, `--status`) manage this
-VM. Without `--instance`, the script acts on the OL9 VM.
+VM alone. Without `--instance`, the script acts on both VMs.
 
 ### SSH from the OL9 VM to the OL8 VM
 
@@ -444,7 +458,7 @@ a VM:
 
 ```bash
 ssh-add .keys/lab-ec2-instance                       # once per login, on your machine
-ssh -A -F .mysshconfig ec2-user@"$(terraform output -raw instance_id)"   # onto OL9
+ssh -A -F .mysshconfig ec2-user@"$(terraform output -raw ol9_instance_id)"   # onto OL9
 ssh ec2-user@<ol8-private-ip>                        # from OL9 onto OL8
 ```
 
@@ -462,52 +476,53 @@ Notes:
 
 ### Applying this change safely
 
-If the OL9 VM is **stopped** when you run `terraform plan` or `apply`, Terraform's
-refresh drops its public IP from the state and then plans to **replace** the VM, because
-the configuration asks for a public IP. Either start the VM first, or compare the config
-with the saved state without refreshing:
+Both instances ignore changes to `associate_public_ip_address`. A stopped instance has no
+public IP, so without this, a `terraform plan` run while a VM is stopped would try to
+**replace** it. The trade-off is that a deliberate change to that variable has no effect
+on an existing VM until it is recreated.
 
-```bash
-./scripts/manage-ec2.sh --start
-terraform plan                       # or: terraform plan -refresh=false
-```
-
-Check that the plan shows no change to `aws_instance.lab` before applying.
+Whatever the VM power state, check that the plan shows no replacement (`must be replaced`)
+of `aws_instance.lab_ol9` or `aws_instance.lab_ol8` before applying. A rename of a
+resource in the code shows as `has moved`, which is only a state change.
 
 ## Stop and start (save cost)
 
-One script manages the instance's power state. It needs exactly one option, so a typo
-can never start or stop the VM:
+One script manages the power state of both VMs. With no option it only shows status, so
+running it bare can never start or stop anything:
 
 ```bash
-./scripts/manage-ec2.sh --stop      # stops the instance; compute and public IP stop billing
-./scripts/manage-ec2.sh --start     # starts it, refreshes state and prints the SSM command
+./scripts/manage-ec2.sh             # status of both VMs (same as --status)
+./scripts/manage-ec2.sh --stop      # stops both; compute and public IP stop billing
+./scripts/manage-ec2.sh --start     # starts both, refreshes state and prints the SSM commands
 ./scripts/manage-ec2.sh --status    # shows the current status; changes nothing
 ./scripts/manage-ec2.sh --help      # usage
-./scripts/manage-ec2.sh --status --instance ol8   # act on the OL8 VM (default: ol9)
+./scripts/manage-ec2.sh --stop --instance ol8   # act on one VM: ol9 or ol8 (default: both)
 ```
 
-Run with no option, an unknown option, or more than one option, it prints the usage and
-exits 2 without doing anything. It reads the instance ID, region and profile from
-`terraform output` and checks your AWS credentials first.
+Each VM is handled independently: if one fails (for example, it is not deployed), the
+other is still attempted and the script exits 1 at the end. An unknown option, more than
+one action, or a bad `--instance` value prints the usage and exits 2 without doing
+anything. It reads the instance IDs, region and profile from `terraform output` and checks
+your AWS credentials first.
 
 The public IP changes on each start; SSM access is unaffected.
 
 ### `--start`
 
-Starts the instance (waiting first if it is still stopping), waits until it is running,
+Starts each selected VM (waiting first if it is still stopping), waits until it is running,
 then runs `terraform apply -refresh-only -auto-approve`. That only records the new public
 IP in the state and outputs; it cannot create, change or destroy resources. It then
-prints the SSM connect command.
+prints its SSM connect command.
 
 ### `--stop`
 
-Stops the instance and waits until it is stopped. Stopping an already stopped instance
-is harmless. The disk is kept.
+Stops each selected VM and waits until it is stopped. Stopping an already stopped VM
+is harmless. The disks are kept.
 
 ### `--status`
 
-Read-only and safe to run at any time. It shows:
+The default when no option is given. Read-only and safe to run at any time. For each
+selected VM it shows:
 
 - **Instance:** state, type, zone, launch time, and public and private IP.
 - **Status checks:** the EC2 instance and system checks (only while running).
@@ -519,15 +534,16 @@ instance is running but SSM is not `Online`, it prints a warning, because sessio
 fail until the agent reconnects (see [Account constraints](#account-constraints) and
 Troubleshooting).
 
-Exit codes: 0 = done, 1 = could not complete (nothing deployed, or credentials missing
-or expired), 2 = bad usage.
+Exit codes: 0 = done, 1 = could not complete for at least one VM (not deployed, or
+credentials missing or expired), 2 = bad usage.
 
 ## Useful outputs
 
 ```bash
-terraform output instance_id
-terraform output ssm_role_name
-terraform output public_ip
+terraform output                      # everything
+terraform output ol9_public_ip        # same four outputs for each VM:
+terraform output ol8_public_ip        #   <ol9|ol8>_instance_id, _public_ip, _private_ip, _ssm_command
+terraform output ssm_role_name        # shared: region, profile, ssm_role_name
 ```
 
 ## Account constraints
