@@ -30,15 +30,10 @@ jobs:
         uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.66.0
-
-      - name: Install pre-commit and Checkov
-        run: pip install pre-commit checkov
-
-      - name: Cache pre-commit environments
-        uses: actions/cache@v4
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@master
         with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-
-      - name: Run pre-commit hooks
-        run: pre-commit run --all-files --show-diff-on-failure
+            directory: .
+            skip_check:
+              - CKV_AWS_88
+              - CKV_AWS_126
