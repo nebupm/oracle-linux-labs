@@ -33,6 +33,12 @@ variable "tags" {
   }
 }
 
+variable "aws_nuke" {
+  description = "Value of the AwsNuke tag added to every resource (a string, e.g. \"false\" = protected from aws-nuke)."
+  type        = string
+  default     = "false"
+}
+
 # --- Naming ---
 variable "name_prefix" {
   description = "Prefix (e.g. your initials) added to every resource name and Name tag. Empty string = no prefix."

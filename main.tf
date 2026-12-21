@@ -11,6 +11,10 @@ terraform {
 }
 
 locals {
+  # Tags for every resource: var.tags plus the AwsNuke tag (kept out of var.tags so a
+  # tfvars override of the tags map cannot drop it).
+  tags = merge(var.tags, { AwsNuke = var.aws_nuke })
+
   # Prefixed names: <name_prefix>-<names.x>; no dash when the prefix is empty.
   name = {
     for k, v in var.names : k => var.name_prefix == "" ? v : "${var.name_prefix}-${v}"
@@ -22,7 +26,7 @@ provider "aws" {
   profile = var.aws_profile
 
   default_tags {
-    tags = var.tags
+    tags = local.tags
   }
 }
 
@@ -199,7 +203,7 @@ resource "aws_instance" "lab_ol9" {
     encrypted   = var.root_volume_encrypted
   }
 
-  volume_tags = var.tags
+  volume_tags = local.tags
 
   # A stopped instance has no public IP; without this, a plan run while it is stopped
   # would try to REPLACE it.
@@ -236,7 +240,7 @@ resource "aws_instance" "lab_ol8" {
     encrypted   = var.root_volume_encrypted
   }
 
-  volume_tags = var.tags
+  volume_tags = local.tags
 
   lifecycle {
     ignore_changes = [associate_public_ip_address]
