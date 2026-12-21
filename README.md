@@ -123,6 +123,24 @@ Edit `<profile>` to your AWS profile and `<path-to-private-key>` to the private 
 that matches `public_key_path` (for example `.keys/lab-ec2-instance`). The keepalive
 settings send a probe every 30 seconds and drop the connection after 3 missed replies.
 
+### Copy files with `scp-login.sh`
+
+A thin wrapper on `scp` that resolves the instance ID, checks your AWS credentials and
+runs `scp -F .mysshconfig` for you. A path that starts with `:` is on the VM; every other
+path is local. The VM is `ol9` (default) or `ol8`, given first.
+
+```bash
+./scripts/scp-login.sh ./file.tar :/tmp/                  # upload to OL9
+./scripts/scp-login.sh ol8 -r ./dir :/home/ec2-user/      # upload a directory to OL8
+./scripts/scp-login.sh ol8 :/var/log/messages ./          # download from OL8
+```
+
+All other arguments go to `scp` unchanged (`-r`, `-p`, `-P`, `-v`). Exactly one side must
+be the VM, either the destination or the sources, so a forgotten `:` cannot silently make
+a local copy; otherwise it prints the usage and exits 2. Exit codes: `scp`'s own status,
+1 = could not connect (VM not deployed, or credentials missing or expired), 2 = bad usage.
+It uses `.mysshconfig` and its `IdentityFile` as `ssh-login.sh` does.
+
 ### Copy files and forward ports
 
 The same config works for other SSH tools:
@@ -172,8 +190,9 @@ part of the Terraform deployment.
 > set `INSTALL_TOOLS_CONFIRM=lab`.
 
 ### 1. Get the script onto the VM
+We can use SSM or SSH.
 
-#### Use SSM
+#### Use SSM
 
 Copy the file through SSM. This writes it to `/tmp` on the VM:
 
@@ -192,7 +211,7 @@ aws ${PROFILE:+--profile "$PROFILE"} ssm send-command --region "$REGION" \
 Alternatively, open a session and paste the file into a heredoc
 (`cat > install-tools.sh <<'EOF' ... EOF`).
 
-#### Use SSH
+#### Use SSH
 
 Transfer using SCP.
 Get the instance ID of the required VM.
@@ -201,6 +220,8 @@ Get the instance ID of the required VM.
 
 Build the command.
 `scp -F .mysshconfig <Source File> ec2-user@<VM Instance ID from above>:.`
+
+Or we can use the script : `scripts/scp-login.sh`
 
 This will assume that the file is copied to the home directory of `ec2-user`.
 
