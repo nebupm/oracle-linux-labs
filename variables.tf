@@ -253,6 +253,19 @@ variable "bpa_exclusion_mode" {
   default     = "allow-bidirectional"
 }
 
+# --- Instance toggles ---
+variable "ol9_enabled" {
+  description = "Create the Oracle Linux 9 VM. Set to false to destroy it (its root disk is lost) while keeping the VPC, network and IAM; set back to true to recreate it."
+  type        = bool
+  default     = true
+}
+
+variable "ol8_enabled" {
+  description = "Create the Oracle Linux 8 VM. Set to false to destroy it (its root disk is lost) while keeping the VPC, network and IAM; set back to true to recreate it."
+  type        = bool
+  default     = true
+}
+
 # --- Second instance: Oracle Linux 8 ---
 variable "ol8_ami_name_pattern" {
   description = "Name filter for the Oracle Linux 8 AMI of the second instance (owner and other filters are shared with the OL9 lookup)."

@@ -178,7 +178,19 @@ moved {
   to   = aws_instance.lab_ol9
 }
 
+# Existing instances move to their indexed addresses (count); no replacement.
+moved {
+  from = aws_instance.lab_ol9
+  to   = aws_instance.lab_ol9[0]
+}
+
+moved {
+  from = aws_instance.lab_ol8
+  to   = aws_instance.lab_ol8[0]
+}
+
 resource "aws_instance" "lab_ol9" {
+  count                       = var.ol9_enabled ? 1 : 0
   ami                         = data.aws_ami.oracle_linux_ol9.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id
@@ -216,6 +228,7 @@ resource "aws_instance" "lab_ol9" {
 
 # --- Second instance: Oracle Linux 8, same shape, subnet, security group and profile ---
 resource "aws_instance" "lab_ol8" {
+  count                       = var.ol8_enabled ? 1 : 0
   ami                         = data.aws_ami.oracle_linux_ol8.id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id

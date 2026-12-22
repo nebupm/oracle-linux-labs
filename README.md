@@ -543,7 +543,7 @@ Whatever the VM power state, check that the plan shows no replacement (`must be 
 of `aws_instance.lab_ol9` or `aws_instance.lab_ol8` before applying. A rename of a
 resource in the code shows as `has moved`, which is only a state change.
 
-## Stop and start (save cost)
+## Stop, start and delete the VMs
 
 One script manages the power state of both VMs. With no option it only shows status, so
 running it bare can never start or stop anything:
@@ -553,13 +553,15 @@ running it bare can never start or stop anything:
 ./scripts/manage-ec2.sh --stop      # stops both; compute and public IP stop billing
 ./scripts/manage-ec2.sh --start     # starts both, refreshes state and prints the SSM commands
 ./scripts/manage-ec2.sh --status    # shows the current status; changes nothing
+./scripts/manage-ec2.sh --delete    # destroys the VM(s) and their disks (asks first)
 ./scripts/manage-ec2.sh --help      # usage
 ./scripts/manage-ec2.sh --stop --instance ol8   # act on one VM: ol9 or ol8 (default: both)
 ```
 
-Each VM is handled independently: if one fails (for example, it is not deployed), the
-other is still attempted and the script exits 1 at the end. An unknown option, more than
-one action, or a bad `--instance` value prints the usage and exits 2 without doing
+Each VM is handled independently: if one fails, the other is still attempted and the
+script exits 1 at the end. A VM that is not deployed (deleted) is reported by `--status`
+and skipped by `--start` and `--stop` when both are selected; naming it with `--instance`
+is an error. An unknown option, more than one action, or a bad `--instance` value prints the usage and exits 2 without doing
 anything. It reads the instance IDs, region and profile from `terraform output` and checks
 your AWS credentials first.
 
@@ -592,8 +594,41 @@ instance is running but SSM is not `Online`, it prints a warning, because sessio
 fail until the agent reconnects (see [Account constraints](#account-constraints) and
 Troubleshooting).
 
-Exit codes: 0 = done, 1 = could not complete for at least one VM (not deployed, or
-credentials missing or expired), 2 = bad usage.
+### `--delete`
+
+Destroys the selected VM(s) through Terraform and leaves the VPC, subnet, route table,
+security group, key pair and IAM untouched. **The root disk is lost**, along with anything
+on it (venvs, Podman images, files): save what matters first, for example with
+`podman save` and `scripts/scp-login.sh`.
+
+```bash
+./scripts/manage-ec2.sh --delete                    # both VMs
+./scripts/manage-ec2.sh --delete --instance ol8     # one VM
+./scripts/manage-ec2.sh --delete --instance ol8 --yes   # no prompt, for scripted use
+```
+
+It runs `terraform plan` with `-var <vm>_enabled=false` and `-target aws_instance.lab_<vm>`
+for each VM that exists, shows the plan, and refuses unless the plan is exactly the
+instance(s) destroyed and nothing else. It then asks you to type the VM name (`ol8`,
+`ol9` or `both`). Without a terminal it refuses unless `--yes` is given. It applies the
+saved plan that was shown, so what runs is what you saw.
+
+The script does not edit any file. Set the toggle in `terraform.tfvars` so the deletion
+sticks; otherwise the next `terraform apply` recreates the VM:
+
+```hcl
+ol8_enabled = false
+```
+
+To recreate a VM, set its toggle back to `true` (or remove the line; the default is
+`true`) and run `terraform apply`. It comes back with a new instance ID, new IP addresses
+and a fresh disk, and `user_data` reinstalls the SSM agent. Run
+[Install Ansible and Podman](#install-ansible-and-podman-after-a-rebuild) again if needed.
+The toggles are `ol9_enabled` and `ol8_enabled` in `variables.tf`; while a VM is disabled,
+its `ol9_*` or `ol8_*` outputs are `null`.
+
+Exit codes: 0 = done, 1 = could not complete for at least one VM (credentials missing or
+expired, a named VM that is not deployed, a cancelled or refused delete), 2 = bad usage.
 
 ## Useful outputs
 

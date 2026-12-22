@@ -1,30 +1,39 @@
 #!/usr/bin/env bash
-# Manage the lab EC2 instances: start them, stop them, or show their status.
+# Manage the lab EC2 instances: start, stop or delete them, or show their status.
 #
 #   ./scripts/manage-ec2.sh             show the status of both VMs (same as --status)
 #   ./scripts/manage-ec2.sh --status    show the status (read-only)
 #   ./scripts/manage-ec2.sh --start     start the VMs and refresh Terraform state
 #   ./scripts/manage-ec2.sh --stop      stop the VMs (compute stops billing; disks are kept)
+#   ./scripts/manage-ec2.sh --delete    DESTROY the VMs and their disks via Terraform (asks first)
 #
 # Without --instance the action applies to BOTH VMs (OL9 and OL8). Add --instance ol9 or
 # --instance ol8 to act on one. Each VM is handled independently: if one fails, the other
 # is still attempted and the script exits 1 at the end.
 #
 # With no option the script only shows status, so running it bare can never change the
-# power state. Exit codes: 0 = done, 1 = could not complete (for any VM), 2 = bad usage.
+# power state. A VM that is not deployed (deleted) is reported by --status and skipped by
+# --start/--stop when both VMs are selected; naming it with --instance is an error.
+# Exit codes: 0 = done, 1 = could not complete (for any VM), 2 = bad usage.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: manage-ec2.sh [--start | --stop | --status] [--instance ol9|ol8|both]
+Usage: manage-ec2.sh [--start | --stop | --status | --delete [--yes]] [--instance ol9|ol8|both]
 
   (no option) Same as --status.
   --start     Start the VM(s), wait until running, refresh Terraform state (new public
               IP) and print the SSM connect command.
   --stop      Stop the VM(s) and wait until stopped. Compute and the public IP stop
               billing; the disks are kept.
-  --status    Show state, status checks and SSM status. Read-only; a stopped VM is a
-              normal status (exit 0).
+  --status    Show state, status checks and SSM status. Read-only; a stopped or deleted
+              VM is a normal status (exit 0).
+  --delete    Destroy the VM(s) with Terraform (<vm>_enabled=false, targeted at the
+              instance only). The root disk is lost; the VPC, network and IAM stay. Shows
+              the plan and asks you to type the VM name (or "both"). Set the matching
+              <vm>_enabled = false in terraform.tfvars afterwards, or the next
+              'terraform apply' recreates it.
+  --yes       With --delete: skip the typed confirmation (needed without a terminal).
   --instance ol9|ol8|both
               Which VM to act on. Default: both.
   -h, --help  Show this help.
@@ -34,15 +43,19 @@ EOF
 # --- Parse arguments: at most one action ----------------------------------------------
 ACTION=""
 TARGET="both"
+ASSUME_YES=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help)
       usage
       exit 0
       ;;
-    --start | --stop | --status)
+    --yes)
+      ASSUME_YES=1
+      ;;
+    --start | --stop | --status | --delete)
       if [[ -n "$ACTION" ]]; then
-        echo "Only one of --start, --stop or --status may be given." >&2
+        echo "Only one of --start, --stop, --status or --delete may be given." >&2
         usage >&2
         exit 2
       fi
@@ -65,6 +78,7 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+TARGET_ARG="$TARGET"
 case "$TARGET" in
   ol9 | ol8) TARGETS=("$TARGET") ;;
   both) TARGETS=(ol9 ol8) ;;
@@ -75,6 +89,11 @@ case "$TARGET" in
     ;;
 esac
 ACTION="${ACTION:---status}"
+if [[ $ASSUME_YES -eq 1 && "$ACTION" != "--delete" ]]; then
+  echo "--yes only applies to --delete." >&2
+  usage >&2
+  exit 2
+fi
 
 # --- Shared setup ---------------------------------------------------------------------
 cd "$(dirname "$0")/.."
@@ -170,6 +189,73 @@ do_status() {
   fi
 }
 
+# --- --delete: one Terraform run for all selected VMs ----------------------------------
+do_delete() {
+  local vm args=() present=()
+  for vm in "${TARGETS[@]}"; do
+    if terraform output -raw "${vm}_instance_id" > /dev/null 2>&1; then
+      present+=("$vm")
+      args+=(-var "${vm}_enabled=false" -target "aws_instance.lab_${vm}")
+    else
+      echo "$vm: not deployed, nothing to delete."
+    fi
+  done
+  if [[ ${#present[@]} -eq 0 ]]; then
+    echo "Nothing to delete."
+    return 0
+  fi
+
+  local plan
+  plan=$(mktemp)
+  local plan_log
+  plan_log=$(mktemp)
+  trap 'rm -f "$plan" "$plan_log"' RETURN
+  # A failed plan leaves the (empty) plan file empty; that is the signal checked below.
+  terraform plan -input=false -out="$plan" "${args[@]}" 2>&1 | tee "$plan_log" || true
+  if [[ ! -s "$plan" ]]; then
+    echo >&2
+    echo "Terraform could not create the plan. Nothing was deleted." >&2
+    if grep -q "Moved resource instances excluded by targeting" "$plan_log"; then
+      echo "Pending 'moved' blocks are not in the state yet. Run 'terraform apply' once (it changes nothing in AWS), then retry." >&2
+    fi
+    return 1
+  fi
+  local shown
+  shown=$(terraform show -no-color "$plan")
+  if ! grep -qE "Plan: 0 to add, 0 to change, ${#present[@]} to destroy" <<< "$shown"; then
+    echo "Refusing to delete: the plan is not exactly ${#present[@]} instance(s) destroyed and nothing else." >&2
+    return 1
+  fi
+
+  local want="${present[0]}"
+  [[ ${#present[@]} -gt 1 ]] && want="both"
+  if [[ $ASSUME_YES -ne 1 ]]; then
+    if [[ ! -t 0 ]]; then
+      echo "Refusing to delete without a terminal. Re-run with --yes to confirm." >&2
+      return 1
+    fi
+    echo
+    echo "This destroys ${present[*]} and its root disk (data on it is lost)."
+    local answer
+    read -r -p "Type '$want' to confirm: " answer
+    if [[ "$answer" != "$want" ]]; then
+      echo "Cancelled; nothing was deleted." >&2
+      return 1
+    fi
+  fi
+
+  terraform apply -input=false "$plan"
+  echo
+  echo "Deleted: ${present[*]}."
+  for vm in "${present[@]}"; do
+    echo "Set ${vm}_enabled = false in terraform.tfvars to keep it deleted; otherwise the next 'terraform apply' recreates it."
+  done
+}
+
+if [[ "$ACTION" == "--delete" ]]; then
+  if do_delete; then exit 0; else exit 1; fi
+fi
+
 # --- Run the action for each target, independently -------------------------------------
 FAILED=()
 FIRST=1
@@ -179,8 +265,12 @@ for TARGET in "${TARGETS[@]}"; do
   echo "=== $TARGET ==="
 
   if ! ID=$(terraform output -raw "${TARGET}_instance_id" 2> /dev/null) || [[ -z "$ID" ]]; then
-    echo "No $TARGET instance found in the Terraform state. Has 'terraform apply' been run?" >&2
-    FAILED+=("$TARGET")
+    if [[ "$ACTION" == "--status" ]] || { [[ "$TARGET_ARG" == "both" ]] && [[ "$ACTION" != "--delete" ]]; }; then
+      echo "Not deployed (deleted, or 'terraform apply' has not created it): skipped."
+    else
+      echo "No $TARGET instance found in the Terraform state." >&2
+      FAILED+=("$TARGET")
+    fi
     continue
   fi
   SSM_OUTPUT="${TARGET}_ssm_command"

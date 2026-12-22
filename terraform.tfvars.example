@@ -4,6 +4,8 @@
 aws_profile      = "my-sso-profile"
 name_prefix      = "nm"
 region           = "eu-west-2"
+ol9_enabled      = true # false destroys the VM, keeping the network
+ol8_enabled      = true
 aws_nuke         = "false" # AwsNuke tag value on every resource
 instance_type    = "t3.micro"
 public_key_path  = ".keys/lab-ec2-instance.pub"
